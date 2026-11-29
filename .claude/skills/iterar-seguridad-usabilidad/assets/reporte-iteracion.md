@@ -1,20 +1,24 @@
 # Iteración AAAA-MM-DD — <seguridad | usabilidad>
 
 ## Hallazgo
+
 - Prioridad: P0 | P1 | P2
-- Perfiles: on-premise | servidor | ambos
-- Evidencia: `ruta/archivo.js:línea`
+- Ámbito: desarrollo local | build estático | ambos
+- Evidencia: `frontend/src/archivo.jsx:línea`
 - Riesgo o fricción: <una frase>
 
 ## Cambio
+
 - Archivos: <lista>
-- Variables de entorno nuevas/cambiadas: <nombre, default, perfil>
-- Contrato HTTP afectado: no | sí (<cuál, aprobado por el usuario>)
+- Variables de entorno nuevas o cambiadas: <nombre, valor por defecto>
+- Contrato de `/api` o `/archivos` afectado: no | sí (<cuál, coordinado con el repositorio de la API>)
 
 ## Verificación
-- Pruebas agregadas: `api/test/<archivo>.test.js`
-- Ejecutado: sí | no (falta "puedes ejecutar")
-- Revisado en: on-premise | servidor
+
+- Pruebas agregadas: `frontend/test/<archivo>.test.js` | ninguna
+- Ejecutado: sí (`npm run lint`, `npm test`, `npm run build`) | no (sin autorización)
+- Revisado en: desarrollo local | build estático
 
 ## Pendientes
+
 - <siguiente hallazgo sugerido>

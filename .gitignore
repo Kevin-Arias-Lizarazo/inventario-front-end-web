@@ -1,72 +1,26 @@
-HELP.md
-.gradle
-build/
-target/
-!gradle/wrapper/gradle-wrapper.jar
-!**/src/main/**/build/
-!**/src/test/**/build/
-
+# Node y dependencias
 node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Build del frontend
+dist/
 frontend/dist/
-uploads/
-sesiones/
-# The API's session-database migrations are source code, not runtime data.
-!api/drizzle/sesiones/
-logs/
-.env.auth
-# Environment files hold real secrets (SECRETO_FIRMA, AUTH_RECOVERY_SECRET). Template: api/example.txt
-**/.env
-**/.env.*
-# Signing key generated at runtime: the current DATA_DIR/secreto-firma and the pre-C10 DATA_DIR/.secreto-firma.
-secreto-firma
-.secreto-firma
-# Node API data folder when it runs from api/ with DATA_DIR=./data (database, generated keys, install token)
-api/data/
-*.db
-*.pid
-app_out.txt
-app_err.txt
-build_out.txt
-frontend/build_front.txt
-app.out.log
-app.err.log
-backend/src/main/resources/static/
 
-# Ejecutable generado localmente por scripts/Instalar-Accesos.ps1
-/Detener-Inventario.exe
-# Artefactos del modo JAR (generados localmente)
-/app.jar
-/Iniciar-JAR.exe
-/Detener-JAR.exe
-/data/
+# Entorno local (plantillas de ejemplo se versionan por separado)
+.env
+.env.*
+!.env.example
 
-### STS ###
-.apt_generated
-.classpath
-.factorypath
-.project
-.settings
-.springBeans
-.sts4-cache
-bin/
-!**/src/main/**/bin/
-!**/src/test/**/bin/
-
-### IntelliJ IDEA ###
-.idea
-*.iws
-*.iml
-*.ipr
-out/
-!**/src/main/**/out/
-!**/src/test/**/out/
-
-### NetBeans ###
-/nbproject/private/
-/nbbuild/
-/dist/
-/nbdist/
-/.nb-gradle/
-
-### VS Code ###
+# Editores
+.idea/
 .vscode/
+*.swp
+*.swo
+*~
+
+# Sistema operativo
+.DS_Store
+Thumbs.db

@@ -1,141 +1,109 @@
-# Inventario
+# Cliente web de Inventario (React + Vite)
 
-Sistema de gestión de inventario con **Spring Boot** (backend) + **React/Vite** (frontend).
+Este repositorio contiene **solo el cliente web** de Inventario. La aplicación consume una API REST externa bajo `/api` y sirve archivos bajo `/archivos`. No incluye el servidor de la API, la base de datos ni el despliegue de esa API: esos elementos pertenecen al repositorio separado de la API.
 
-## Levantar la aplicación usando solo Docker
+## Ruta rápida
 
-No necesitas instalar Java, Gradle ni Node localmente: todo se compila y ejecuta dentro de contenedores.
-
-### Requisitos
-
-- Docker con **Docker Compose** (v2). En Windows/Mac viene incluido con Docker Desktop.
-
-### Primer arranque
+### 1. Desarrollo local con Node 22
 
 ```bash
-docker compose up --build
+cd frontend
+npm ci
+npm run dev
 ```
 
-Esto hace dos cosas:
+Abrir http://localhost:5173. El servidor de desarrollo necesita una API accesible en `http://localhost:8080` (o en la URL indicada por `VITE_BACKEND_HOST`).
 
-1. **Compila dentro del contenedor** el jar del backend (Gradle + JDK 17 en un stage intermedio) y levanta la API.
-2. Levanta el **servidor de desarrollo de React** (Node 22 + Vite) que sirve la app con hot-reload.
+### 2. Desarrollo con Docker
 
-Cuando termine, abre:
+Desde la raíz del repositorio:
 
-| Servicio | URL |
+```bash
+docker compose up --build -d
+```
+
+Abrir http://localhost:5173. El compose levanta únicamente el contenedor `frontend`; la API se ejecuta por fuera y debe estar disponible en el destino configurado del proxy. Para detener el contenedor:
+
+```bash
+docker compose down
+```
+
+Los contenedores se levantan y se detienen siempre de forma manual: `restart: "no"` es obligatorio.
+
+### 3. Verificación
+
+```bash
+cd frontend
+npm run lint    # Oxlint
+npm test        # node --test sobre frontend/test/
+npm run build   # genera frontend/dist/
+npm run preview # sirve el build localmente
+```
+
+## Archivos clave
+
+| Archivo | Función |
 | --- | --- |
-| Frontend (React dev server) | http://localhost:5173 |
-| API / backend | http://localhost:8080 |
+| `frontend/src/App.jsx` | Rutas de la aplicación con React Router. |
+| `frontend/src/pages/` | Pantallas y detalles accesibles por URL. |
+| `frontend/src/components/` | Componentes reutilizables y componentes de presentación. |
+| `frontend/src/api.js` | Cliente HTTP central: autenticación, CSRF, renovación y errores. |
+| `frontend/src/auth/` | Estado de sesión, token de acceso y token CSRF en memoria. |
+| `frontend/src/sse-conexion.js` | Conexión de actualizaciones en tiempo real por SSE. |
+| `frontend/src/secciones.js` | Definición de secciones y submenús. |
+| `frontend/vite.config.js` | Servidor de desarrollo, proxy y directorio de salida `dist/`. |
+| `frontend/Dockerfile` | Imagen de desarrollo con Node 22 y Vite. |
+| `frontend/test/` | Pruebas unitarias con `node --test`. |
+| `docker-compose.yml` | Servicio `frontend`, sin arranque automático. |
 
-> El frontend (5173) hace proxy de `/api` y `/archivos` hacia el contenedor `inventario` (8080), así que en el navegador solo usas `http://localhost:5173`.
+## Proxy de desarrollo
 
-### Vuelta a levantar / parar
-
-```bash
-docker compose up          # levanta sin reconstruir (usa la última imagen)
-docker compose down        # detiene los contenedores
-docker compose down -v     # detiene y BORRA la base de datos y archivos subidos
-```
-
-### Datos y persistencia
-
-- La base de datos (SQLite) y los archivos subidos (fotos/firmas) viven en el **volumen** `inventario-data` (`/data` dentro del contenedor `inventario`).
-- Son persistentes entre reinicios: `docker compose down` **no** los borra. Solo `docker compose down -v` los elimina.
-
-### Recompilar después de cambios en el código
+`VITE_BACKEND_HOST` es la URL base de la API externa que usa el proxy de Vite. El proxy reenvía `/api` y `/archivos` a ese destino; por defecto vale `http://localhost:8080`.
 
 ```bash
-docker compose up --build
+VITE_BACKEND_HOST=http://127.0.0.1:8081 npm run dev
 ```
 
-Esto reconstruye las imágenes (recompila el jar y reinstala dependencias del frontend). El frontend, además, recarga en caliente los cambios de `frontend/src` gracias al dev server de Vite; para verlos en el navegador solo recarga la página.
+En Docker, el compose usa `http://host.docker.internal:8080` por defecto y mapea `host-gateway` para alcanzar la API que corre en el equipo anfitrión. Esta variable afecta solo al servidor de desarrollo: no se incluye en el bundle generado por `npm run build`.
 
-### Ver logs
+## Build de producción
 
-```bash
-docker compose logs -f backend      # logs de la API
-docker compose logs -f frontend     # logs del dev server de React
-```
+`npm run build` genera el sitio estático en `frontend/dist/`. Ese directorio puede servirse con cualquier servidor web estático o proxy inverso. La configuración del servidor debe redirigir las rutas desconocidas a `index.html` (fallback de SPA) y exponer la API bajo `/api` y los archivos bajo `/archivos`.
 
-> Nota: los servicios se llaman `inventario` y `frontend` internamente; si prefieres usar esos nombres en `docker compose logs`, sirve cualquiera de los dos (`docker compose ps` los muestra).
+Este repositorio no genera un archivo ejecutable de servidor ni una imagen productiva. La API, su base de datos, sus respaldos y su despliegue se gestionan en el repositorio separado de la API.
 
-### Estructura de contenedores
+## Contratos de cliente
 
-```text
-┌───────────────┐    /api, /archivos (proxy Vite)    ┌───────────────┐
-│   frontend    │ ─────────────────────────────────▶ │  inventario   │
-│ Node 22 + Vite│        http://inventario:8080      │ Spring Boot   │
-│  :5173        │                                    │  :8080        │
-└───────────────┘                                    └───────┬───────┘
-                                                            │ SQLite + uploads
-                                                     ┌──────┴───────┐
-                                                     │  volumen     │
-                                                     │ inventario-data │
-                                                     └──────────────┘
-```
+- `/api` y `/archivos` son contratos consumidos por este cliente y definidos por la API externa.
+- Un cambio de contrato requiere coordinación con el repositorio de la API antes de modificar el cliente.
+- El dinero se intercambia en centavos enteros; el formato monetario se aplica en el cliente.
+- `/api/compras` es el contrato unificado de compras: precios, totales, pagos y saldo por documento. La interfaz solo refleja esos datos.
+- `AGENTS.md` resume las convenciones de código; `.claude/skills/iterar-seguridad-usabilidad/` contiene la guía local de iteración.
 
-### Detalles de la configuración
+## Documentación del cliente
 
-- **`backend/Dockerfile`**: build de 2 etapas — en la primera compila el jar con la imagen `gradle:jdk17`; en la segunda copia el jar a `eclipse-temurin:17-jre-alpine` y lo ejecuta.
-- **`frontend/Dockerfile`**: imagen `node:22-alpine`, instala dependencias con `npm ci` y arranca `vite` en modo desarrollo con `--host 0.0.0.0`.
-- **`docker-compose.yml`**: define los servicios `inventario` y `frontend`, la red interna, el proxy del backend (`VITE_BACKEND_HOST=http://inventario:8080`) y el volumen de datos.
-- **`frontend/vite.config.js`**: el proxy usa `VITE_BACKEND_HOST` si está definida; si no, cae a `http://localhost:8080` (modo desarrollo local sin Docker).
+| Documento | Qué cubre |
+| --- | --- |
+| [`docs/cliente-sesion.md`](docs/cliente-sesion.md) | Errores visibles, renovación silenciosa y avisos de sesión. |
+| [`docs/sse-cliente.md`](docs/sse-cliente.md) | Ciclo de vida y reintentos de las actualizaciones en vivo. |
+| [`docs/lector-codigos.md`](docs/lector-codigos.md) | Captura de códigos por lotes y mini-formularios. |
+| [`docs/instalacion-cliente.md`](docs/instalacion-cliente.md) | Asistente de primera instalación, solo interfaz. |
+| [`docs/despliegue-estatico.md`](docs/despliegue-estatico.md) | Cómo servir `dist/`, proxy y cabeceras del sitio estático. |
+| [`docs/pantallas-admin.md`](docs/pantallas-admin.md) | Mantenimiento, descargas y diagnóstico desde la interfaz. |
 
-### Uso en producción (opcional)
+## Política de build y dependencias
 
-El despliegue productivo compila React con Node 22, incorpora el estático en el JAR de Spring Boot y ejecuta un único contenedor Java:
+- El build se valida con Vite 8.2.4 y `source-map-js` 1.2.2, versiones fijadas en el lockfile tras avisos de seguridad.
+- Último registro disponible: suite frontend 19/19. Repetir `npm test` antes de publicar.
+- No subir dependencias nuevas sin revisión previa.
 
-```powershell
-.\scripts\build.ps1
-.\scripts\deploy.ps1
-```
+## Comprobación rápida
 
-También puede ejecutarse directamente:
+- [ ] La API responde en el destino configurado en `VITE_BACKEND_HOST`.
+- [ ] `npm run lint`, `npm test` y `npm run build` terminan sin errores.
+- [ ] La navegación directa a una ruta interna funciona con el fallback a `index.html`.
+- [ ] El contenedor se detuvo con `docker compose down` al terminar.
 
-```powershell
-docker compose -f docker-compose.prod.yml up --build -d
-```
+## Siguiente paso
 
-La aplicación queda disponible en http://localhost:8080. El entorno productivo usa el volumen `inventario-data`; no ejecutes `docker compose down -v` si necesitas conservar la base de datos y los archivos subidos.
-
-### Instalación en Linux
-
-Linux no utiliza archivos `.exe`; los instaladores son scripts ejecutables. Desde la raíz del proyecto:
-
-```bash
-chmod +x scripts/install.sh scripts/start.sh scripts/stop.sh
-./scripts/install.sh
-```
-
-`install.sh` verifica Docker/Compose, solicita permisos mediante `sudo` si el usuario no puede acceder al daemon, construye las imágenes y crea el contenedor productivo.
-
-Para iniciar posteriormente sin reconstruir y abrir el navegador:
-
-```bash
-./scripts/start.sh
-```
-
-Si el contenedor ya está activo, `start.sh` no reconstruye la imagen; espera la API y abre `http://localhost:8080`. Para detenerlo sin borrar datos:
-
-```bash
-./scripts/stop.sh
-```
-
-Requisitos Linux: Docker Engine, Docker Compose v2, `curl` y un navegador compatible con `xdg-open` o `sensible-browser`.
-
-Para instrucciones detalladas y recreación manual de los scripts si se dañan, consulta `INSTRUCCIONES_DESPLIEGUE_LINUX.md`.
-
-En Windows también están disponibles `scripts/install.ps1`, `scripts/start.ps1` y `scripts/stop.ps1`. `start.ps1` espera la respuesta de `/api/empleados` y abre automáticamente `http://localhost:8080`.
-
-Para verificar todo el despliegue productivo:
-
-```powershell
-.\scripts\verify-deploy.ps1
-```
-
-En Linux:
-
-```bash
-./scripts/verify-deploy.sh
-```
+Para ampliar una pantalla, revisar la estructura en `AGENTS.md` y añadir la prueba correspondiente en `frontend/test/`.

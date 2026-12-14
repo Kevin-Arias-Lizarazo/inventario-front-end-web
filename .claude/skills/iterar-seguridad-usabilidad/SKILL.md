@@ -43,7 +43,7 @@ Cargar cuando el usuario pida mejorar seguridad o usabilidad del cliente web (`f
 
 ## Execution Steps
 
-1. Leer `AGENTS.md`, `README.md` y `references/checklist.md`; revisar `git status` para no repetir trabajo ya realizado.
+1. Leer `../docs/inventario-front-end-web/reglas.md` (repositorio principal), `README.md` y `references/checklist.md`; revisar `git status` para no repetir trabajo ya realizado.
 2. Elegir el eje de la iteración (seguridad o usabilidad); si el usuario no lo indicó, alternar respecto a la iteración anterior.
 3. Auditar contra el checklist y citar evidencia `archivo:línea`; sin evidencia no hay hallazgo.
 4. Presentar como máximo tres hallazgos priorizados y recomendar uno. Esperar confirmación.
@@ -64,4 +64,4 @@ Responder en español neutro y de forma breve:
 
 - `references/checklist.md` — checklist de seguridad y usabilidad del frontend.
 - `assets/reporte-iteracion.md` — plantilla del reporte de iteración.
-- `../../../AGENTS.md` — convenciones del repositorio.
+- `../../../../docs/inventario-front-end-web/reglas.md` — reglas del cliente (repositorio principal).

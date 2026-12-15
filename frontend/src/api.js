@@ -156,6 +156,31 @@ export function del(path) {
   return peticion(path, { method: 'DELETE' });
 }
 
+export function leerConfiguracionNube() {
+  return get('/api/sincronizacion/configuracion');
+}
+
+/** Saves the cloud URL, or clears it when given null; the API answers with the restart notice. */
+export function guardarConfiguracionNube(nubeUrl) {
+  return put('/api/sincronizacion/configuracion', { nubeUrl });
+}
+
+export function activarInstalacionNube(token, etiqueta) {
+  return post('/api/activacion/instalacion', etiqueta ? { token, etiqueta } : { token });
+}
+
+export function leerPendientesNube() {
+  return get('/api/sincronizacion/pendientes');
+}
+
+export function reanudarNube() {
+  return post('/api/sincronizacion/reanudar');
+}
+
+export function reintentarNube() {
+  return post('/api/sincronizacion/reintentar');
+}
+
 export async function subirArchivo(archivo) {
   const fd = new FormData();
   fd.append('archivo', archivo);

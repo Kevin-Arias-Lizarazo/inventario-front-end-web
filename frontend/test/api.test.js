@@ -19,7 +19,11 @@ if (typeof globalThis.CustomEvent === 'undefined') {
   };
 }
 
-const { get, post, MENSAJE_SIN_CONEXION, MENSAJE_SESION_EXPIRADA, ErrorApi } = await import('../src/api.js');
+const {
+  get, post, MENSAJE_SIN_CONEXION, MENSAJE_SESION_EXPIRADA, ErrorApi,
+  leerConfiguracionNube, guardarConfiguracionNube, activarInstalacionNube,
+  leerPendientesNube, reanudarNube, reintentarNube,
+} = await import('../src/api.js');
 const token = await import('../src/auth/token.js');
 
 const json = (estado, cuerpo, cabeceras = {}) =>
@@ -94,4 +98,110 @@ test('missing CSRF token (server was down at page load) is fetched before the fi
   assert.deepEqual(await post('/api/proveedores', { nombre: 'A' }), { id: 1 });
   assert.equal(llamadas[0].url, '/api/auth/csrf');
   assert.equal(llamadas[1].opciones.headers['X-XSRF-TOKEN'], 'csrf-nuevo');
+});
+
+// --- Cloud portal helpers (Nube): configuration, activation and pending summary ---
+
+test('nube configuration is read with GET /api/sincronizacion/configuracion', async () => {
+  const config = { nubeUrl: 'https://nube.ejemplo.com:8443', nubeUrlOrigen: 'archivo', reinicioRequerido: true };
+  cola = [json(200, config)];
+  assert.deepEqual(await leerConfiguracionNube(), config);
+  assert.equal(llamadas[0].url, '/api/sincronizacion/configuracion');
+  assert.equal(llamadas[0].opciones.method, 'GET');
+  assert.equal(llamadas[0].opciones.headers.Authorization, 'Bearer acceso');
+});
+
+test('saving the cloud URL sends PUT with {nubeUrl} and returns the restart notice', async () => {
+  const mensaje = 'Se guardó la URL de la nube. Reinicie el servidor local para aplicarla';
+  cola = [json(200, { mensaje })];
+  assert.deepEqual(await guardarConfiguracionNube('https://nube.ejemplo.com:8443'), { mensaje });
+  assert.equal(llamadas[0].url, '/api/sincronizacion/configuracion');
+  assert.equal(llamadas[0].opciones.method, 'PUT');
+  assert.deepEqual(JSON.parse(llamadas[0].opciones.body), { nubeUrl: 'https://nube.ejemplo.com:8443' });
+  assert.equal(llamadas[0].opciones.headers['X-XSRF-TOKEN'], 'csrf');
+});
+
+test('clearing the cloud URL sends {nubeUrl: null}', async () => {
+  cola = [json(200, { mensaje: 'Se borró la URL de la nube. Reinicie el servidor local para aplicarla' })];
+  await guardarConfiguracionNube(null);
+  assert.deepEqual(JSON.parse(llamadas[0].opciones.body), { nubeUrl: null });
+});
+
+test('a rejected URL save keeps the API message (e.g. 400 validation)', async () => {
+  cola = [json(400, { mensaje: 'nubeUrl: Debe ser una URL http o https' })];
+  await assert.rejects(
+    guardarConfiguracionNube('nube.ejemplo.com'),
+    (e) => e instanceof ErrorApi && e.message === 'nubeUrl: Debe ser una URL http o https' && e.estado === 400,
+  );
+});
+
+test('activation posts the token and the optional label to /api/activacion/instalacion', async () => {
+  cola = [json(201, { instalacionId: 'inst-1' })];
+  assert.deepEqual(await activarInstalacionNube('tok-abc', 'Equipo mostrador'), { instalacionId: 'inst-1' });
+  assert.equal(llamadas[0].url, '/api/activacion/instalacion');
+  assert.equal(llamadas[0].opciones.method, 'POST');
+  assert.deepEqual(JSON.parse(llamadas[0].opciones.body), { token: 'tok-abc', etiqueta: 'Equipo mostrador' });
+});
+
+test('activation without a label sends only the token', async () => {
+  cola = [json(201, { instalacionId: 'inst-2' })];
+  await activarInstalacionNube('tok-abc');
+  assert.deepEqual(JSON.parse(llamadas[0].opciones.body), { token: 'tok-abc' });
+});
+
+test('a refused activation (401/409/403) keeps the API message in Spanish', async () => {
+  cola = [json(409, { mensaje: 'La instalación ya está activada en la nube' })];
+  await assert.rejects(activarInstalacionNube('tok-viejo'), (e) => e.message === 'La instalación ya está activada en la nube' && e.estado === 409);
+  cola = [json(403, { mensaje: 'Acceso denegado' })];
+  await assert.rejects(activarInstalacionNube('tok-abc'), (e) => e.message === 'Acceso denegado' && e.estado === 403);
+  // A 401 renews the session once; when the endpoint still refuses, its message survives.
+  cola = [
+    json(401, { mensaje: 'No autorizado' }),
+    json(200, { accessToken: 'nuevo' }),
+    json(401, { mensaje: 'Token de arranque invalido' }),
+  ];
+  await assert.rejects(
+    activarInstalacionNube('tok-abc'),
+    (e) => e.message === 'Token de arranque invalido' && e.estado === 401,
+  );
+});
+
+test('the pending summary is read with GET /api/sincronizacion/pendientes', async () => {
+  const resumen = {
+    pendientes: 7, masAntiguoEn: '2026-12-15T10:00:00.000Z', antiguedadMasAntiguaSeg: 120,
+    emisor: { estado: 'pausado', pausado: true, motivo: 'Token vencido', notificacionPendiente: true },
+    recomendacion: 'Escriba al administrador de la nube',
+  };
+  cola = [json(200, resumen)];
+  assert.deepEqual(await leerPendientesNube(), resumen);
+  assert.equal(llamadas[0].url, '/api/sincronizacion/pendientes');
+  assert.equal(llamadas[0].opciones.method, 'GET');
+});
+
+test('resume and retry are ADMIN POSTs with CSRF that answer the new summary', async () => {
+  const resumen = { pendientes: 0, masAntiguoEn: null, antiguedadMasAntiguaSeg: null, emisor: { estado: 'activo' }, recomendacion: 'Todo al día' };
+  cola = [json(200, resumen), json(200, resumen)];
+  assert.deepEqual(await reanudarNube(), resumen);
+  assert.equal(llamadas[0].url, '/api/sincronizacion/reanudar');
+  assert.equal(llamadas[0].opciones.method, 'POST');
+  assert.equal(llamadas[0].opciones.headers['X-XSRF-TOKEN'], 'csrf');
+  assert.deepEqual(await reintentarNube(), resumen);
+  assert.equal(llamadas[1].url, '/api/sincronizacion/reintentar');
+  assert.equal(llamadas[1].opciones.method, 'POST');
+});
+
+test('a SUPERVISOR is refused the ADMIN actions and keeps the API message', async () => {
+  cola = [json(403, { mensaje: 'Acceso denegado' })];
+  await assert.rejects(reanudarNube(), (e) => e instanceof ErrorApi && e.message === 'Acceso denegado' && e.estado === 403);
+  cola = [json(403, { mensaje: 'Acceso denegado' })];
+  await assert.rejects(reintentarNube(), (e) => e.estado === 403);
+});
+
+test('PRESERVE: the generic helpers keep their method and body behavior', async () => {
+  cola = [json(200, { ok: 1 }), json(200, { ok: 2 })];
+  assert.deepEqual(await post('/api/proveedores', { nombre: 'A' }), { ok: 1 });
+  assert.deepEqual(await get('/api/proveedores'), { ok: 2 });
+  assert.equal(llamadas[0].opciones.method, 'POST');
+  assert.equal(llamadas[1].opciones.method, 'GET');
+  assert.equal(llamadas[1].opciones.body, undefined);
 });

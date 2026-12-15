@@ -65,6 +65,15 @@ const COMPRAS = {
   ],
 };
 
+const NUBE = {
+  id: 'nube',
+  label: 'Nube',
+  icono: 'asignaciones',
+  items: [
+    { to: '/nube', label: 'Conexión con la nube', icono: 'asignaciones', end: true },
+  ],
+};
+
 export const GRUPO_ADMIN = {
   id: 'admin',
   label: 'Administración',
@@ -78,7 +87,7 @@ export const GRUPO_ADMIN = {
   ],
 };
 
-export const GRUPOS = [GENERAL, INVENTARIO, ASIGNACIONES, PERSONAL, COMPRAS];
+export const GRUPOS = [GENERAL, INVENTARIO, ASIGNACIONES, PERSONAL, COMPRAS, NUBE];
 
 // Page tabs: the pages of the group each screen belongs to.
 export const TABS_INVENTARIO = INVENTARIO.items;

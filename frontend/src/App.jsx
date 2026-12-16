@@ -33,13 +33,14 @@ import HistorialAsignaciones from './pages/HistorialAsignaciones';
 import Login from './pages/Login';
 import { Cargando } from './components/ui';
 
-// Admin-only and one-time screens load on demand, keeping the main bundle small for every user.
+// Admin-only and rarely used screens load on demand, keeping the main bundle small for every user.
 const Instalacion = lazy(() => import('./pages/Instalacion'));
 const Usuarios = lazy(() => import('./pages/Usuarios'));
 const CatalogosAdmin = lazy(() => import('./pages/CatalogosAdmin'));
 const Auditoria = lazy(() => import('./pages/Auditoria'));
 const Mantenimiento = lazy(() => import('./pages/Mantenimiento'));
 const Reportes = lazy(() => import('./pages/Reportes'));
+const Nube = lazy(() => import('./pages/Nube'));
 
 /** Suspense boundary for a lazily loaded page. */
 const conCarga = (pagina) => <Suspense fallback={<Cargando />}>{pagina}</Suspense>;
@@ -119,6 +120,7 @@ export default function App() {
         <Route path="/buscar" element={<Busqueda />} />
         <Route path="/historial" element={<HistorialAsignaciones />} />
         <Route path="/mi-cuenta" element={<MiCuenta />} />
+        <Route path="/nube" element={conCarga(<Nube />)} />
         <Route path="*" element={<Home nivel={usuario.nivel} />} />
       </Route>
     </Routes>

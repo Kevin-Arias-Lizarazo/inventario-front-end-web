@@ -146,9 +146,6 @@ export default function Instalacion() {
                   <br />
                   <code>docker compose -f docker-compose.prod.yml exec api cat /data/install-token</code>
                 </li>
-                <li>
-                  <strong>Windows:</strong> el script <code>scripts\Instalar-Api.ps1</code> lo muestra al terminar.
-                </li>
               </ul>
             </details>
           </div>

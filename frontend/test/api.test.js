@@ -23,6 +23,9 @@ const {
   get, post, MENSAJE_SIN_CONEXION, MENSAJE_SESION_EXPIRADA, ErrorApi,
   leerConfiguracionNube, guardarConfiguracionNube, activarInstalacionNube,
   leerPendientesNube, reanudarNube, reintentarNube,
+  leerNubeHerramientasPaginado, leerNubeMaterialesPaginado, leerNubeConsumiblesPaginado,
+  leerNubeEppPaginado, leerNubeCompras, leerNubeAlertasReposicion, leerNubePaginadoCompleto,
+  MENSAJE_REPORTE_DEMASIADO_GRANDE, TAMANO_PAGINA_NUBE,
 } = await import('../src/api.js');
 const token = await import('../src/auth/token.js');
 
@@ -195,6 +198,89 @@ test('a SUPERVISOR is refused the ADMIN actions and keeps the API message', asyn
   await assert.rejects(reanudarNube(), (e) => e instanceof ErrorApi && e.message === 'Acceso denegado' && e.estado === 403);
   cola = [json(403, { mensaje: 'Acceso denegado' })];
   await assert.rejects(reintentarNube(), (e) => e.estado === 403);
+});
+
+// --- Cloud report sources (Reportes dual mode): paginado helpers, compras range and freshness ---
+
+const COMPRA_FIXTURE = [
+  { id: 1, numeroFactura: 'F-100', fecha: '2026-03-05', total: 1250075, pagado: 50000, saldo: 1200075, estadoPago: 'PARCIAL', lineas: [] },
+];
+
+test('cloud inventory paginado helpers hit their /paginado paths with pagina and tamano', async () => {
+  const vacia = { contenido: [], pagina: 0, tamano: 100, total: 0, totalPaginas: 0 };
+  cola = [
+    json(200, vacia), json(200, vacia), json(200, vacia), json(200, vacia),
+  ];
+  await leerNubeHerramientasPaginado();
+  await leerNubeMaterialesPaginado(2, 30);
+  await leerNubeConsumiblesPaginado();
+  await leerNubeEppPaginado(1);
+  assert.equal(llamadas[0].url, `/api/herramientas/paginado?pagina=0&tamano=${TAMANO_PAGINA_NUBE}`);
+  assert.equal(llamadas[1].url, '/api/materiales/paginado?pagina=2&tamano=30');
+  assert.equal(llamadas[2].url, `/api/consumibles/paginado?pagina=0&tamano=${TAMANO_PAGINA_NUBE}`);
+  assert.equal(llamadas[3].url, `/api/epp/paginado?pagina=1&tamano=${TAMANO_PAGINA_NUBE}`);
+  assert.equal(llamadas[0].opciones.method, 'GET');
+  assert.equal(llamadas[0].opciones.headers.Authorization, 'Bearer acceso');
+});
+
+test('cloud report helpers read X-Replica-Fecha (or X-Replica-FechaDelDato) and return the payload', async () => {
+  const pagina = { contenido: [{ id: 1 }], pagina: 0, tamano: 100, total: 1, totalPaginas: 1 };
+  cola = [
+    json(200, pagina, { 'X-Replica-Fecha': '2026-12-15T10:20:00.000Z' }),
+    json(200, [{ tipo: 'EPP' }], { 'X-Replica-FechaDelDato': '2026-12-14T09:00:00.000Z' }),
+    json(200, [{ id: 1 }]),
+  ];
+  const conFecha = await leerNubeHerramientasPaginado();
+  assert.deepEqual(conFecha.datos, pagina);
+  assert.equal(conFecha.fechaDatos, '2026-12-15T10:20:00.000Z');
+  const alertas = await leerNubeAlertasReposicion();
+  assert.equal(llamadas[1].url, '/api/alertas/reposicion');
+  assert.deepEqual(alertas.datos, [{ tipo: 'EPP' }]);
+  assert.equal(alertas.fechaDatos, '2026-12-14T09:00:00.000Z');
+  const sinFecha = await leerNubeConsumiblesPaginado();
+  assert.equal(sinFecha.fechaDatos, null);
+});
+
+test('leerNubeCompras sends desde/hasta to /api/compras and reads the data date', async () => {
+  cola = [
+    json(200, COMPRA_FIXTURE, { 'X-Replica-Fecha': '2026-12-15T10:20:00.000Z' }),
+    json(200, [], {}),
+  ];
+  const conRango = await leerNubeCompras({ desde: '2026-03-01', hasta: '2026-03-31' });
+  assert.equal(llamadas[0].url, '/api/compras?desde=2026-03-01&hasta=2026-03-31');
+  assert.deepEqual(conRango.datos, COMPRA_FIXTURE);
+  assert.equal(conRango.fechaDatos, '2026-12-15T10:20:00.000Z');
+  await leerNubeCompras();
+  assert.equal(llamadas[1].url, '/api/compras');
+});
+
+test('leerNubePaginadoCompleto walks every page and keeps the first freshness date', async () => {
+  const pedidas = [];
+  const paginas = [
+    { datos: { contenido: [{ id: 1 }, { id: 2 }], pagina: 0, tamano: 100, total: 3, totalPaginas: 2 }, fechaDatos: '2026-12-15T10:20:00.000Z' },
+    { datos: { contenido: [{ id: 3 }], pagina: 1, tamano: 100, total: 3, totalPaginas: 2 }, fechaDatos: '2026-12-15T10:21:00.000Z' },
+  ];
+  const leer = async (pagina, tamano) => {
+    pedidas.push([pagina, tamano]);
+    return paginas[pagina];
+  };
+  const r = await leerNubePaginadoCompleto(leer);
+  assert.deepEqual(r.datos, [{ id: 1 }, { id: 2 }, { id: 3 }]);
+  assert.equal(r.fechaDatos, '2026-12-15T10:20:00.000Z');
+  assert.deepEqual(pedidas, [[0, TAMANO_PAGINA_NUBE], [1, TAMANO_PAGINA_NUBE]]);
+});
+
+test('leerNubePaginadoCompleto stops with a Spanish message when the safety cap is exceeded', async () => {
+  let llamadasLeer = 0;
+  const leer = async () => {
+    llamadasLeer += 1;
+    return { datos: { contenido: [], pagina: 0, tamano: 100, total: 300, totalPaginas: 3 }, fechaDatos: null };
+  };
+  await assert.rejects(
+    leerNubePaginadoCompleto(leer, { maxPaginas: 2 }),
+    (e) => e instanceof ErrorApi && e.message === MENSAJE_REPORTE_DEMASIADO_GRANDE,
+  );
+  assert.equal(llamadasLeer, 1, 'does not fetch more pages after exceeding the cap');
 });
 
 test('PRESERVE: the generic helpers keep their method and body behavior', async () => {

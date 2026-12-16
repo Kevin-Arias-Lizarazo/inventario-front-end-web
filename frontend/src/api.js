@@ -110,7 +110,7 @@ async function conRenovacion(path, ejecutar) {
   return res;
 }
 
-export async function peticion(path, opciones = {}) {
+async function pedir(path, opciones = {}) {
   const { cuerpo, encabezados, ...resto } = opciones;
   const headers = { ...(encabezados || {}) };
   const esFormData = cuerpo instanceof FormData;
@@ -131,9 +131,22 @@ export async function peticion(path, opciones = {}) {
 
   const res = await conRenovacion(path, ejecutar);
   if (!res.ok) throw await errorDeRespuesta(res, 'Error del servidor');
+  return res;
+}
+
+export async function peticion(path, opciones = {}) {
+  const res = await pedir(path, opciones);
   if (res.status === 204) return null;
   const texto = await res.text();
   return texto ? JSON.parse(texto) : null;
+}
+
+export async function getConFrescura(path) {
+  const res = await pedir(path);
+  const fechaDatos = res.headers.get('X-Replica-Fecha') || res.headers.get('X-Replica-FechaDelDato') || null;
+  if (res.status === 204) return { datos: null, fechaDatos };
+  const texto = await res.text();
+  return { datos: texto ? JSON.parse(texto) : null, fechaDatos };
 }
 
 export function get(path) {
@@ -181,6 +194,57 @@ export function reintentarNube() {
   return post('/api/sincronizacion/reintentar');
 }
 
+export const TAMANO_PAGINA_NUBE = 100;
+export const MAX_PAGINAS_REPORTE_NUBE = 100;
+export const MENSAJE_REPORTE_DEMASIADO_GRANDE =
+  'El reporte tiene demasiados registros para generarse en el navegador. Reduzca el rango de fechas e intente de nuevo.';
+
+function urlPaginadoNube(base, pagina, tamano) {
+  const q = new URLSearchParams({ pagina: String(pagina), tamano: String(tamano) });
+  return `${base}/paginado?${q}`;
+}
+
+export function leerNubeHerramientasPaginado(pagina = 0, tamano = TAMANO_PAGINA_NUBE) {
+  return getConFrescura(urlPaginadoNube('/api/herramientas', pagina, tamano));
+}
+
+export function leerNubeMaterialesPaginado(pagina = 0, tamano = TAMANO_PAGINA_NUBE) {
+  return getConFrescura(urlPaginadoNube('/api/materiales', pagina, tamano));
+}
+
+export function leerNubeConsumiblesPaginado(pagina = 0, tamano = TAMANO_PAGINA_NUBE) {
+  return getConFrescura(urlPaginadoNube('/api/consumibles', pagina, tamano));
+}
+
+export function leerNubeEppPaginado(pagina = 0, tamano = TAMANO_PAGINA_NUBE) {
+  return getConFrescura(urlPaginadoNube('/api/epp', pagina, tamano));
+}
+
+export function leerNubeCompras({ desde, hasta } = {}) {
+  const q = new URLSearchParams();
+  if (desde) q.set('desde', desde);
+  if (hasta) q.set('hasta', hasta);
+  const consulta = q.toString();
+  return getConFrescura(`/api/compras${consulta ? `?${consulta}` : ''}`);
+}
+
+export function leerNubeAlertasReposicion() {
+  return getConFrescura('/api/alertas/reposicion');
+}
+
+/** Fetches every page of a cloud listing; refuses oversized reports before walking them. */
+export async function leerNubePaginadoCompleto(leerPagina, { maxPaginas = MAX_PAGINAS_REPORTE_NUBE } = {}) {
+  const primera = await leerPagina(0, TAMANO_PAGINA_NUBE);
+  const totalPaginas = Number(primera.datos?.totalPaginas) || 0;
+  if (totalPaginas > maxPaginas) throw new ErrorApi(MENSAJE_REPORTE_DEMASIADO_GRANDE);
+  const filas = [...(primera.datos?.contenido ?? [])];
+  for (let pagina = 1; pagina < totalPaginas; pagina++) {
+    const siguiente = await leerPagina(pagina, TAMANO_PAGINA_NUBE);
+    filas.push(...(siguiente.datos?.contenido ?? []));
+  }
+  return { datos: filas, fechaDatos: primera.fechaDatos };
+}
+
 export async function subirArchivo(archivo) {
   const fd = new FormData();
   fd.append('archivo', archivo);
@@ -208,6 +272,17 @@ export async function descargar(path, { metodo = 'GET', nombreArchivo } = {}) {
   const a = document.createElement('a');
   a.href = url;
   a.download = nombreDeDescarga(res, path, nombreArchivo);
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
+export function descargarBlob(blob, nombreArchivo) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = nombreArchivo;
   document.body.appendChild(a);
   a.click();
   a.remove();
